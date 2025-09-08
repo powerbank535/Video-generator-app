@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prompt → Image-to-Video Generator</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .glass {
+            background: rgba(55, 65, 81, 0.5);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .progress-bar {
+            width: 100%;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+        .progress {
+            height: 100%;
+            background: linear-gradient(90deg, #4F46E5, #EC4899);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        .btn-loading {
+            position: relative;
+            color: transparent;
+        }
+        .btn-loading::after {
+            content: '';
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            top: 50%;
+            left: 50%;
+            margin: -10px 0 0 -10px;
+            border: 2px solid #ffffff;
+            border-radius: 50%;
+            border-top-color: transparent;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        .video-placeholder {
+            width: 100%;
+            height: 320px;
+            background: linear-gradient(45deg, #1a202c, #2d3748);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            overflow: hidden;
+            position: relative;
+        }
+        .video-placeholder::before {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(45deg, rgba(79, 70, 229, 0.3), rgba(236, 72, 153, 0.3));
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 0.3; }
+            50% { opacity: 0.5; }
+            100% { opacity: 0.3; }
+        }
+        .prompt-examples {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 12px;
+            margin-top: 16px;
+        }
+        .example-pill {
+            background: rgba(79, 70, 229, 0.2);
+            border: 1px solid rgba(79, 70, 229, 0.3);
+            padding: 8px 12px;
+            border-radius: 20px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        .example-pill:hover {
+            background: rgba(79, 70, 229, 0.3);
+            transform: translateY(-2px);
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gray-900 text-gray-100">
+    <header class="p-6 flex justify-between items-center bg-gray-800">
+        <h1 class="text-2xl font-bold"><i class="fas fa-film mr-2"></i>Prompt → Image→Video</h1>
+        <nav class="space-x-4">
+            <a href="#" class="hover:underline">Home</a>
+            <a href="#contact" class="hover:underline">Contact Us</a>
+            <a href="#privacy" class="hover:underline">Privacy Policy</a>
+            <a href="#pricing" class="hover:underline">Pricing</a>
+        </nav>
+    </header>
+    <main class="max-w-4xl mx-auto p-6">
+        <div class="glass p-6 rounded-xl">
+            <label class="block text-sm mb-2"><i class="fas fa-keyboard mr-2"></i>Prompt</label>
+            <textarea id="prompt" rows="4" class="w-full p-3 rounded bg-gray-800 text-white" placeholder="Describe the video you want to generate (e.g., 'A serene lake at sunset with mountains in the background')"></textarea>
+            
+            <div class="mt-4">
+                <p class="text-sm mb-2">Try an example:</p>
+                <div class="prompt-examples">
+                    <div class="example-pill" data-prompt="A serene lake at sunset with mountains in the background">Lake sunset</div>
+                    <div class="example-pill" data-prompt="A bustling city street with neon signs and traffic">City night</div>
+                    <div class="example-pill" data-prompt="A forest with sunlight streaming through the trees">Forest light</div>
+                    <div class="example-pill" data-prompt="Underwater coral reef with tropical fish">Coral reef</div>
+                </div>
+            </div>
+            
+            <div class="mt-4 flex gap-3">
+                <button id="generateBtn" class="bg-indigo-600 px-4 py-2 rounded hover:bg-indigo-700 transition flex items-center">
+                    <i class="fas fa-play-circle mr-2"></i> Generate
+                </button>
+                <button id="clearBtn" class="bg-gray-600 px-4 py-2 rounded hover:bg-gray-700 transition flex items-center">
+                    <i class="fas fa-trash mr-2"></i> Clear
+                </button>
+                <button id="downloadBtn" class="bg-green-600 px-4 py-2 rounded hover:bg-green-700 transition flex items-center" disabled>
+                    <i class="fas fa-download mr-2"></i> Download
+                </button>
+            </div>
+        </div>
+        <div class="mt-6 glass p-6 rounded-xl">
+            <h2 class="text-lg font-semibold mb-3"><i class="fas fa-video mr-2"></i>Output</h2>
+            <div id="status" class="text-sm mb-3">Idle — waiting for input.</div>
+            <div class="progress-bar hidden" id="progressContainer">
+                <div class="progress" id="progressBar"></div>
+            </div>
+            
+            <div id="videoContainer" class="hidden">
+                <video id="outputVideo" controls class="w-full rounded mt-4"></video>
+            </div>
+            
+            <div id="placeholder" class="video-placeholder">
+                <div class="text-center z-10">
+                    <i class="fas fa-film text-4xl text-gray-500 mb-2"></i>
+                    <p class="text-gray-500">Generated video will appear here</p>
+                </div>
+            </div>
+        </div>
+        
+        <div class="mt-8 text-center text-gray-500 text-sm">
+            <p>This application connects to a backend server to generate videos using the Replicate API.</p>
+        </div>
+    </main>
+
+    <script>
+        const generateBtn = document.getElementById('generateBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const statusEl = document.getElementById('status');
+        const outputVideo = document.getElementById('outputVideo');
+        const videoContainer = document.getElementById('videoContainer');
+        const placeholder = document.getElementById('placeholder');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const promptEl = document.getElementById('prompt');
+        const progressContainer = document.getElementById('progressContainer');
+        const progressBar = document.getElementById('progressBar');
+        const examplePills = document.querySelectorAll('.example-pill');
+
+        // Add click handlers to example prompts
+        examplePills.forEach(pill => {
+            pill.addEventListener('click', () => {
+                promptEl.value = pill.getAttribute('data-prompt');
+            });
+        });
+
+        clearBtn.addEventListener('click', () => {
+            promptEl.value = '';
+            outputVideo.src = '';
+            videoContainer.classList.add('hidden');
+            placeholder.classList.remove('hidden');
+            downloadBtn.disabled = true;
+            statusEl.textContent = 'Cleared.';
+            progressContainer.classList.add('hidden');
+            progressBar.style.width = '0%';
+        });
+
+        generateBtn.addEventListener('click', async () => {
+            try {
+                const prompt = promptEl.value.trim();
+                if (!prompt) { 
+                    statusEl.textContent = 'Please enter a prompt.'; 
+                    return; 
+                }
+                
+                // UI updates
+                statusEl.textContent = 'Initializing video generation...';
+                generateBtn.disabled = true;
+                generateBtn.classList.add('btn-loading');
+                progressContainer.classList.remove('hidden');
+                progressBar.style.width = '10%';
+                
+                // Send prompt to your backend server
+                const response = await fetch('/generate-video', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ prompt: prompt }),
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.error || 'Failed to generate video.');
+                }
+
+                const data = await response.json();
+                let predictionId = data.prediction_id;
+                
+                statusEl.textContent = 'Prediction created. Waiting for video...';
+                progressBar.style.width = '30%';
+
+                let videoUrl = null;
+                const pollInterval = 3000; // Poll every 3 seconds
+                const maxAttempts = 60; // Max 3 minutes
+                let attempts = 0;
+
+                while (!videoUrl && attempts < maxAttempts) {
+                    attempts++;
+                    progressBar.style.width = `${30 + (attempts / maxAttempts) * 60}%`; // Progress from 30% to 90%
+                    
+                    statusEl.textContent = `Polling for video (attempt ${attempts}/${maxAttempts})...`;
+                    const pollResponse = await fetch(`/get-video-status?prediction_id=${predictionId}`);
+                    if (!pollResponse.ok) {
+                        const errorData = await pollResponse.json();
+                        throw new Error(errorData.error || 'Failed to get video status.');
+                    }
+                    const pollData = await pollResponse.json();
+
+                    if (pollData.status === 'succeeded' && pollData.video_url) {
+                        videoUrl = pollData.video_url;
+                        break;
+                    } else if (pollData.status === 'failed') {
+                        throw new Error('Video generation failed on the server.');
+                    } else {
+                        await new Promise(resolve => setTimeout(resolve, pollInterval));
+                    }
+                }
+
+                if (!videoUrl) {
+                    throw new Error('Video generation timed out or did not return a URL.');
+                }
+                
+                progressBar.style.width = '100%';
+                
+                // Update UI with the result
+                placeholder.classList.add('hidden');
+                outputVideo.src = videoUrl;
+                videoContainer.classList.remove('hidden');
+                statusEl.textContent = 'Success! Your video is ready.';
+                downloadBtn.disabled = false;
+                
+                // Reset button state
+                generateBtn.disabled = false;
+                generateBtn.classList.remove('btn-loading');
+                
+                // Set up download functionality
+                downloadBtn.onclick = () => {
+                    const a = document.createElement('a');
+                    a.href = videoUrl;
+                    a.download = 'generated-video.mp4';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                };
+            } catch (err) {
+                console.error(err);
+                statusEl.textContent = 'Error: ' + (err.message || err);
+                generateBtn.disabled = false;
+                generateBtn.classList.remove('btn-loading');
+                progressContainer.classList.add('hidden');
+                progressBar.style.width = '0%';
+            }
+        });
+    </script>
+</body>
+</html>
